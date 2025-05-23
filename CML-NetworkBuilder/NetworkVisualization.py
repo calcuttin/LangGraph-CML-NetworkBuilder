@@ -5,7 +5,7 @@ import ipaddress
 import math
 import random
 
-def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring', node_status=None):
+def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring', node_status=None, highlight_devices=None, highlight_links=None):
     """
     Generate an interactive network topology diagram using Plotly, respecting dark/light mode,
     layout choice, and showing node status.
@@ -15,6 +15,8 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
         dark_mode: Boolean indicating if dark mode is enabled
         layout_type: String specifying the layout algorithm ('spring', 'kamada_kawai', 'circular', 'shell')
         node_status: Optional dictionary mapping node names to their status ('up', 'down', etc.)
+        highlight_devices: Optional list of device names to highlight
+        highlight_links: Optional list of link endpoints to highlight
     """
     # --- Theme Colors ---
     bg_color = '#1e1e1e' if dark_mode else '#ffffff'  # Dark gray or white
@@ -247,6 +249,9 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
     node_y_coords = {}
     node_border_colors = {}
     
+    highlight_devices = set(highlight_devices or [])
+    highlight_links = set(tuple(l) for l in (highlight_links or []))
+    
     for node, attrs in G.nodes(data=True):
         if node not in pos: continue # Skip nodes without position
         x, y = pos[node]
@@ -281,6 +286,11 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
             
         trace.text = list(trace.text) + [node]
         trace.hovertext = list(trace.hovertext) + [attrs.get('hover_text', node)]
+
+        # Check if node is in highlight_devices and use a special color/border
+        if node in highlight_devices:
+            trace.marker.line.color = status_colors['up']
+            trace.marker.line.width = 3
 
     # Assign collected coordinates and border colors to traces
     for node_type, trace in node_traces.items():
@@ -325,7 +335,12 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
         
         # Add hover text if available
         edge_types[edge_type]['hovertext'].append(data.get('hover_text', f"{u} - {v}"))
-    
+
+        # Check if edge is in highlight_links and use a special color/thickness
+        if (u, v) in highlight_links or (v, u) in highlight_links:
+            edge_types[edge_type]['color'] = '#FF0000'
+            edge_types[edge_type]['width'] = 4
+        
     # Create the traces for edges
     edge_traces = []
     for edge_type, edge_data in edge_types.items():
@@ -346,6 +361,23 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
                  hovertext_list = ["Link"] * segment_count # Default text if original list was empty
         final_hovertext = hovertext_list[:segment_count]
         
+        # Create custom data for link identification when clicked
+        # Store link endpoints for each segment to identify which link was clicked
+        customdata = []
+        i = 0
+        for u, v, data in G.edges(data=True):
+            if u not in pos or v not in pos: 
+                continue
+            if data.get('type', 'ethernet') == edge_type:
+                # Add the endpoints and link_type for this edge to customdata
+                link_id = f"{u}|{v}"
+                link_data = {"endpoints": [u, v], "type": edge_type}
+                customdata.append(link_id)
+                i += 1
+        
+        if not customdata:
+            customdata = [""] * segment_count
+            
         edge_trace = go.Scatter(
             x=edge_data['x'],
             y=edge_data['y'],
@@ -363,7 +395,8 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
                 width=edge_data['width'],
                 color=edge_data['color'],
                 dash=edge_data['dash']
-            )
+            ),
+            customdata=customdata,  # Store link data for click events
         )
         edge_traces.append(edge_trace)
     
@@ -388,6 +421,7 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
                 orientation='h'
             ),
             hovermode='closest',
+            clickmode='event',  # Enable click events
             margin=dict(b=20, l=5, r=5, t=40),
             xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
             yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
@@ -396,7 +430,7 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
             height=700,
             annotations=[
                 dict(
-                    text="Hover over elements for details",
+                    text="Hover over elements for details | Click on links to edit",
                     showarrow=False,
                     xref="paper", yref="paper",
                     x=0.01, y=0.01,
@@ -417,50 +451,43 @@ def draw_network_topology_plotly(mcp_model, dark_mode=False, layout_type='spring
         dragmode='pan',  # Allow panning
     )
     
-    # Only add update menus if we have nodes to display
-    if G.nodes():
-        # Enable zooming and panning tools
-        fig.update_layout(
-            updatemenus=[
-                dict(
-                    type="buttons",
-                    direction="left",
-                    buttons=[
-                        dict(
-                            args=[{"dragmode": "pan"}],
-                            label="Pan",
-                            method="relayout"
-                        ),
-                        dict(
-                            args=[{"dragmode": "zoom"}],
-                            label="Zoom",
-                            method="relayout"
-                        ),
-                        dict(
-                            args=[{"visible": [True] * len(fig.data)}],
-                            label="Reset",
-                            method="update"
-                        )
-                    ],
-                    pad={"r": 10, "t": 10},
-                    showactive=True,
-                    x=0.05,
-                    y=1.15,
-                    xanchor="left",
-                    yanchor="top",
-                    bgcolor='#aaaaaa' if dark_mode else '#cccccc',
-                    bordercolor=text_color,
-                    font=dict(color=text_color)
-                )
-            ]
-        )
+    # Add click event handler
+    fig.update_layout(
+        updatemenus=[
+            dict(
+                type='buttons',
+                showactive=False,
+                buttons=[
+                    dict(
+                        label='Edit Link',
+                        method='animate',
+                        args=[None, 
+                              dict(mode='immediate',
+                                   frame=dict(duration=0, redraw=False),
+                                   transition=dict(duration=0))],
+                        visible=False,
+                    )
+                ]
+            )
+        ]
+    )
     
-    # Display the interactive plot in Streamlit
-    try:
-        st.plotly_chart(fig, use_container_width=True)
-    except Exception as e:
-        st.error(f"❌ Error displaying chart: {str(e)}")
-        st.warning("Unable to render network visualization due to an error.")
+    # Register callback for click events
+    def handle_click(trace, points, state):
+        if points.point_inds:
+            point_index = points.point_inds[0]
+            if point_index < len(points.customdata):
+                link_id = points.customdata[point_index]
+                if link_id and '|' in link_id:
+                    st.session_state['selected_link'] = link_id
+                    st.rerun()
+    
+    # Attach click handler to all edge traces
+    for trace in edge_traces:
+        trace.on_click(handle_click)
+        
+    # Render the figure
+    st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': True})
     
     # Return the figure for potential future use
     return fig

@@ -23,6 +23,25 @@ from IPython.display import display
 from NetworkVisualization import draw_network_topology, draw_network_topology_plotly
 import re
 
+# Initialize debug storage in session state
+if 'debug_messages' not in st.session_state:
+    st.session_state['debug_messages'] = []
+
+# Helper function to add debug messages
+def add_debug(message):
+    """Add a debug message to session state for display in the debug tab"""
+    timestamp = datetime.now().strftime("%H:%M:%S")
+    st.session_state['debug_messages'].append(f"[{timestamp}] {message}")
+    # Limit to last 100 messages to prevent excessive memory usage
+    if len(st.session_state['debug_messages']) > 100:
+        st.session_state['debug_messages'] = st.session_state['debug_messages'][-100:]
+
+# Placeholder function to prevent the NameError
+# This will be properly implemented later
+def handle_link_edit(tab_container):
+    # Placeholder that does nothing - will be properly implemented later
+    pass
+
 # --- Template-based topology generators for reliable network creation ---
 def create_template_topology(topology_type, num_devices, protocol=None, device_type="router"):
     """Generate a standard topology based on common topology patterns.
@@ -443,57 +462,102 @@ def logo_to_base64(img):
 load_dotenv()
 
 # --- Helper functions for topology generation ---
-def create_vxlan_multisite_topology(num_sites, internet_connected=True):
+def create_vxlan_multisite_topology(num_sites, internet_connected=True, site_types=None):
     """
     Creates a VXLAN multi-site topology with a main datacenter and remote sites.
-    - num_sites: Total number of sites (including main DC)
-    - internet_connected: If True, sites are connected via "internet" links, otherwise direct links
+    Args:
+        num_sites: Total number of sites (including main DC)
+        internet_connected: If True, sites are connected via "internet" links, otherwise direct links
+        site_types: Optional dict mapping site numbers to types ('dc', 'branch', 'edge', 'core')
     """
     devices = []
     links = []
     
+    # Default site types if not provided
+    if not site_types:
+        site_types = {0: 'dc'}  # Site 0 is always DC
+        for i in range(1, num_sites):
+            site_types[i] = 'branch'  # All other sites are branches by default
+    
     # Create main datacenter (site 0)
-    dc_router = {"name": "DC_Border_Router", "type": "router"}
-    dc_spine1 = {"name": "DC_Spine1", "type": "switch"}
-    dc_spine2 = {"name": "DC_Spine2", "type": "switch"}
-    dc_leaf1 = {"name": "DC_Leaf1_VTEP", "type": "switch"}
-    dc_leaf2 = {"name": "DC_Leaf2_VTEP", "type": "switch"}
-    dc_server1 = {"name": "DC_Server1", "type": "server"}
-    dc_server2 = {"name": "DC_Server2", "type": "server"}
-    
-    devices.extend([dc_router, dc_spine1, dc_spine2, dc_leaf1, dc_leaf2, dc_server1, dc_server2])
-    
-    # Connect DC devices
-    links.append({"endpoints": [dc_router["name"], dc_spine1["name"]], "link_type": "ethernet"})
-    links.append({"endpoints": [dc_router["name"], dc_spine2["name"]], "link_type": "ethernet"})
-    links.append({"endpoints": [dc_spine1["name"], dc_leaf1["name"]], "link_type": "ethernet"})
-    links.append({"endpoints": [dc_spine1["name"], dc_leaf2["name"]], "link_type": "ethernet"})
-    links.append({"endpoints": [dc_spine2["name"], dc_leaf1["name"]], "link_type": "ethernet"})
-    links.append({"endpoints": [dc_spine2["name"], dc_leaf2["name"]], "link_type": "ethernet"})
-    links.append({"endpoints": [dc_leaf1["name"], dc_server1["name"]], "link_type": "ethernet"})
-    links.append({"endpoints": [dc_leaf2["name"], dc_server2["name"]], "link_type": "ethernet"})
+    if site_types[0] == 'dc':
+        dc_router = {"name": "DC_Border_Router", "type": "router"}
+        dc_spine1 = {"name": "DC_Spine1", "type": "switch"}
+        dc_spine2 = {"name": "DC_Spine2", "type": "switch"}
+        dc_leaf1 = {"name": "DC_Leaf1_VTEP", "type": "switch"}
+        dc_leaf2 = {"name": "DC_Leaf2_VTEP", "type": "switch"}
+        dc_server1 = {"name": "DC_Server1", "type": "server"}
+        dc_server2 = {"name": "DC_Server2", "type": "server"}
+        
+        devices.extend([dc_router, dc_spine1, dc_spine2, dc_leaf1, dc_leaf2, dc_server1, dc_server2])
+        
+        # Connect DC devices
+        links.append({"endpoints": [dc_router["name"], dc_spine1["name"]], "link_type": "ethernet"})
+        links.append({"endpoints": [dc_router["name"], dc_spine2["name"]], "link_type": "ethernet"})
+        links.append({"endpoints": [dc_spine1["name"], dc_leaf1["name"]], "link_type": "ethernet"})
+        links.append({"endpoints": [dc_spine1["name"], dc_leaf2["name"]], "link_type": "ethernet"})
+        links.append({"endpoints": [dc_spine2["name"], dc_leaf1["name"]], "link_type": "ethernet"})
+        links.append({"endpoints": [dc_spine2["name"], dc_leaf2["name"]], "link_type": "ethernet"})
+        links.append({"endpoints": [dc_leaf1["name"], dc_server1["name"]], "link_type": "ethernet"})
+        links.append({"endpoints": [dc_leaf2["name"], dc_server2["name"]], "link_type": "ethernet"})
     
     # Create branch sites
     for i in range(1, num_sites):
+        site_type = site_types.get(i, 'branch')
         site_name = f"Site{i}"
-        site_router = {"name": f"{site_name}_Router", "type": "router"}
-        site_switch = {"name": f"{site_name}_Switch_VTEP", "type": "switch"}
-        site_server = {"name": f"{site_name}_Server", "type": "server"}
         
-        devices.extend([site_router, site_switch, site_server])
-        
-        # Connect site components
-        links.append({"endpoints": [site_router["name"], site_switch["name"]], "link_type": "ethernet"})
-        links.append({"endpoints": [site_switch["name"], site_server["name"]], "link_type": "ethernet"})
+        if site_type == 'branch':
+            # Standard branch with router and switch
+            site_router = {"name": f"{site_name}_Router", "type": "router"}
+            site_switch = {"name": f"{site_name}_Switch_VTEP", "type": "switch"}
+            site_server = {"name": f"{site_name}_Server", "type": "server"}
+            
+            devices.extend([site_router, site_switch, site_server])
+            links.append({"endpoints": [site_router["name"], site_switch["name"]], "link_type": "ethernet"})
+            links.append({"endpoints": [site_switch["name"], site_server["name"]], "link_type": "ethernet"})
+            
+        elif site_type == 'edge':
+            # Edge site with redundant routers
+            edge_router1 = {"name": f"{site_name}_Edge_Router1", "type": "router"}
+            edge_router2 = {"name": f"{site_name}_Edge_Router2", "type": "router"}
+            edge_switch = {"name": f"{site_name}_Edge_Switch_VTEP", "type": "switch"}
+            edge_server = {"name": f"{site_name}_Edge_Server", "type": "server"}
+            
+            devices.extend([edge_router1, edge_router2, edge_switch, edge_server])
+            links.append({"endpoints": [edge_router1["name"], edge_switch["name"]], "link_type": "ethernet"})
+            links.append({"endpoints": [edge_router2["name"], edge_switch["name"]], "link_type": "ethernet"})
+            links.append({"endpoints": [edge_switch["name"], edge_server["name"]], "link_type": "ethernet"})
+            
+        elif site_type == 'core':
+            # Core site with spine-leaf architecture
+            core_router = {"name": f"{site_name}_Core_Router", "type": "router"}
+            core_spine = {"name": f"{site_name}_Core_Spine", "type": "switch"}
+            core_leaf = {"name": f"{site_name}_Core_Leaf_VTEP", "type": "switch"}
+            core_server = {"name": f"{site_name}_Core_Server", "type": "server"}
+            
+            devices.extend([core_router, core_spine, core_leaf, core_server])
+            links.append({"endpoints": [core_router["name"], core_spine["name"]], "link_type": "ethernet"})
+            links.append({"endpoints": [core_spine["name"], core_leaf["name"]], "link_type": "ethernet"})
+            links.append({"endpoints": [core_leaf["name"], core_server["name"]], "link_type": "ethernet"})
         
         # Connect to DC Router (WAN/Internet links)
         link_type = "internet" if internet_connected else "ethernet"
-        links.append({"endpoints": [dc_router["name"], site_router["name"]], "link_type": link_type})
+        if site_type == 'edge':
+            links.append({"endpoints": [dc_router["name"], f"{site_name}_Edge_Router1"], "link_type": link_type})
+            links.append({"endpoints": [dc_router["name"], f"{site_name}_Edge_Router2"], "link_type": link_type})
+        else:
+            links.append({"endpoints": [dc_router["name"], f"{site_name}_Router"], "link_type": link_type})
         
-        # Add logical VXLAN overlay links (these won't be actual interfaces but represent the overlay)
-        # In a real network, these would be VXLAN tunnels over the internet/WAN
+        # Add logical VXLAN overlay links
+        if site_type == 'edge':
+            vtep_device = f"{site_name}_Edge_Switch_VTEP"
+        elif site_type == 'core':
+            vtep_device = f"{site_name}_Core_Leaf_VTEP"
+        else:
+            vtep_device = f"{site_name}_Switch_VTEP"
+            
         links.append({
-            "endpoints": [dc_leaf1["name"], site_switch["name"]], 
+            "endpoints": [dc_leaf1["name"], vtep_device], 
             "link_type": "vxlan", 
             "vni": 10000 + i,
             "is_overlay": True
@@ -505,7 +569,8 @@ def create_vxlan_multisite_topology(num_sites, internet_connected=True):
         "links": links,
         "vxlan_enabled": True,
         "evpn_enabled": True,
-        "protocol": "BGP"
+        "protocol": "BGP",
+        "site_types": site_types
     }
 
 # --- Helper: Safe CMLManager lazy loader with error handling ---
@@ -565,7 +630,16 @@ def select_node_definition(dev_type, iface_count):
     else:
         return dev_type, 4  # Default fallback
 
-def edit_devices_ui(devices, node_definitions, valid_types, context_prefix="chat"): 
+def edit_devices_ui(devices, node_definitions, valid_types, context_prefix="chat"):
+    # --- Role Summary Panel ---
+    role_devices = [dev for dev in devices if dev.get("role") and dev["role"] != "None"]
+    if role_devices:
+        st.markdown("#### 🎯 Role Summary Panel")
+        for dev in role_devices:
+            st.info(f"**{dev['name']}** ({dev['type']}) — **Role:** {dev['role']}")
+    else:
+        st.markdown(":grey[No special roles assigned yet.]")
+    
     import re
     editable_devices = []
     # Build link map for interface counting
@@ -839,6 +913,56 @@ def edit_devices_ui(devices, node_definitions, valid_types, context_prefix="chat
                 
             updated_device["config"] = "\n".join(config_lines)
             editable_devices.append(updated_device)
+
+            # Add a Role dropdown for contextual device types only
+            contextual_role_types = ["router", "firewall", "load balancer"]
+            if dev_type in contextual_role_types:
+                role_options = ["None", "Firewall", "Load Balancer", "NAT", "DMZ"]
+                current_role = device.get("role", "None")
+                selected_role = st.selectbox(
+                    f"Role for {name}",
+                    role_options,
+                    index=role_options.index(current_role) if current_role in role_options else 0,
+                    key=f"{context_prefix}_role_{idx}"
+                )
+                updated_device["role"] = selected_role if selected_role != "None" else None
+            else:
+                # If not a contextual type, ensure role is None or preserved if already set by other means
+                updated_device["role"] = device.get("role") 
+
+            # Interface configuration section
+            interface_configs = []
+
+    # --- Add New Device with Role Form ---
+    st.markdown("---")
+    st.subheader("➕ Add New Device with Role")
+    with st.form("add_device_form"):
+        new_dev_name = st.text_input("Device Name", "NewDevice")
+        new_dev_type = st.selectbox("Device Type", valid_types, key="add_dev_type")
+        new_dev_role = st.selectbox("Role", role_options, key="add_dev_role")
+        endpoints = []
+        if new_dev_role == "Firewall":
+            st.info("For firewalls, specify two endpoints to connect between.")
+            all_names = [dev["name"] for dev in devices]
+            ep1 = st.selectbox("Endpoint 1", all_names, key="add_fw_ep1")
+            ep2 = st.selectbox("Endpoint 2", all_names, key="add_fw_ep2")
+            endpoints = [ep1, ep2]
+        submitted = st.form_submit_button("Add Device")
+        if submitted:
+            new_device = {"name": new_dev_name, "type": new_dev_type}
+            if new_dev_role != "None":
+                new_device["role"] = new_dev_role
+            devices.append(new_device)
+            if new_dev_role == "Firewall" and len(endpoints) == 2:
+                # Add links between firewall and endpoints
+                devices.append(new_device)
+                links = st.session_state.get('last_mcp_model', {}).get('network_design', {}).get('links', [])
+                links.append({"endpoints": [ep1, new_dev_name], "link_type": "ethernet"})
+                links.append({"endpoints": [ep2, new_dev_name], "link_type": "ethernet"})
+                st.session_state['last_mcp_model']['network_design']['links'] = links
+            st.session_state['last_mcp_model']['network_design']['devices'] = devices
+            st.success(f"Added {new_dev_role} device '{new_dev_name}' successfully.")
+
     return editable_devices
 
 # Initialize chat history if not already in session state
@@ -1252,8 +1376,9 @@ flowchart_html = show_flowchart_diagram()
 # ----------------------
 # Prebuilt Topology Templates
 # ----------------------
+add_debug("About to define templates sidebar expander")
 with st.sidebar.expander("📚 Templates", expanded=True):
-    # Load built-in templates
+    # Initialize templates dictionary first
     templates = {
         "Hub and Spoke (3 Routers) (STATIC)": {
             "network_design": {
@@ -1283,9 +1408,54 @@ with st.sidebar.expander("📚 Templates", expanded=True):
                 ]
             }
         },
+        "CCNA - Basic OSPF Ring (3 Routers)": {
+            "network_design": {
+                "devices": [
+                    {
+                        "name": "R1",
+                        "type": "router",
+                        "node_definition": "iosv",
+                        "interfaces": [
+                            {"name": "Loopback0", "ip": "1.1.1.1", "mask": "255.255.255.255", "is_loopback": True, "description": "R1 Loopback - OSPF RID"},
+                            {"name": "GigabitEthernet0/0", "ip": "10.1.12.1", "mask": "255.255.255.252", "link_to": "R2", "description": "Link to R2"},
+                            {"name": "GigabitEthernet0/1", "ip": "10.1.13.1", "mask": "255.255.255.252", "link_to": "R3", "description": "Link to R3"}
+                        ],
+                        "config": "hostname R1\ninterface Loopback0\n ip address 1.1.1.1 255.255.255.255\n ip ospf 1 area 0\ninterface GigabitEthernet0/0\n ip address 10.1.12.1 255.255.255.252\n ip ospf 1 area 0\n no shutdown\ninterface GigabitEthernet0/1\n ip address 10.1.13.1 255.255.255.252\n ip ospf 1 area 0\n no shutdown\nrouter ospf 1\n router-id 1.1.1.1\n!"
+                    },
+                    {
+                        "name": "R2",
+                        "type": "router",
+                        "node_definition": "iosv",
+                        "interfaces": [
+                            {"name": "Loopback0", "ip": "2.2.2.2", "mask": "255.255.255.255", "is_loopback": True, "description": "R2 Loopback - OSPF RID"},
+                            {"name": "GigabitEthernet0/0", "ip": "10.1.12.2", "mask": "255.255.255.252", "link_to": "R1", "description": "Link to R1"},
+                            {"name": "GigabitEthernet0/1", "ip": "10.1.23.1", "mask": "255.255.255.252", "link_to": "R3", "description": "Link to R3"}
+                        ],
+                        "config": "hostname R2\ninterface Loopback0\n ip address 2.2.2.2 255.255.255.255\n ip ospf 1 area 0\ninterface GigabitEthernet0/0\n ip address 10.1.12.2 255.255.255.252\n ip ospf 1 area 0\n no shutdown\ninterface GigabitEthernet0/1\n ip address 10.1.23.1 255.255.255.252\n ip ospf 1 area 0\n no shutdown\nrouter ospf 1\n router-id 2.2.2.2\n!"
+                    },
+                    {
+                        "name": "R3",
+                        "type": "router",
+                        "node_definition": "iosv",
+                        "interfaces": [
+                            {"name": "Loopback0", "ip": "3.3.3.3", "mask": "255.255.255.255", "is_loopback": True, "description": "R3 Loopback - OSPF RID"},
+                            {"name": "GigabitEthernet0/0", "ip": "10.1.23.2", "mask": "255.255.255.252", "link_to": "R2", "description": "Link to R2"},
+                            {"name": "GigabitEthernet0/1", "ip": "10.1.13.2", "mask": "255.255.255.252", "link_to": "R1", "description": "Link to R1"}
+                        ],
+                        "config": "hostname R3\ninterface Loopback0\n ip address 3.3.3.3 255.255.255.255\n ip ospf 1 area 0\ninterface GigabitEthernet0/0\n ip address 10.1.23.2 255.255.255.252\n ip ospf 1 area 0\n no shutdown\ninterface GigabitEthernet0/1\n ip address 10.1.13.2 255.255.255.252\n ip ospf 1 area 0\n no shutdown\nrouter ospf 1\n router-id 3.3.3.3\n!"
+                    }
+                ],
+                "links": [
+                    {"endpoints": ["R1", "R2"], "link_type": "ethernet"},
+                    {"endpoints": ["R2", "R3"], "link_type": "ethernet"},
+                    {"endpoints": ["R3", "R1"], "link_type": "ethernet"}
+                ],
+                "protocol": "OSPF"
+            }
+        }
         # ... (keep other built-in templates) ...
     }
-
+    
     # Load custom templates from the custom_templates directory
     custom_templates_dir = "custom_templates"
     if os.path.exists(custom_templates_dir):
@@ -1298,9 +1468,13 @@ with st.sidebar.expander("📚 Templates", expanded=True):
                 except Exception as e:
                     st.sidebar.error(f"Error loading template {template_file}: {e}")
 
+    # Now we can safely access templates.keys() after it's been defined
+    add_debug(f"Total templates loaded: {len(templates.keys())}")
+    st.write(f"DEBUG: Total templates loaded: {len(templates.keys())}") # DEBUG 2
     template_choice = st.selectbox("Select a Template", ["Select..."] + list(templates.keys()))
 
 if template_choice != "Select...":
+    add_debug(f"Template selected: {template_choice}")
     selected_template = templates[template_choice]
 
     # --- Quick Summary Panel Below Template Selector ---
@@ -1322,7 +1496,7 @@ if template_choice != "Select...":
     st.sidebar.markdown(f"**Links:** {len(links)}")
     st.sidebar.markdown(f"**Protocols:** {', '.join(protocols) if protocols else 'None detected'}")
 
-    tab1, tab2, tab3, tab4 = st.tabs(["🖼 Topology Viewer", "🛠 Customize Devices", "📋 Deployment Summary", "🔍 Validation & Health"])
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["🖼 Topology Viewer", "🛠 Customize Devices", "📋 Deployment Summary", "🔍 Validation & Health", "💡 AI Advisor", "🐞 Debug"])
 
     with tab1:
         st.session_state['last_mcp_model'] = selected_template
@@ -1334,6 +1508,9 @@ if template_choice != "Select...":
         with st.spinner("Rendering network diagram..."):
             # Always call Plotly version, passing dark_mode
             draw_network_topology_plotly(selected_template, dark_mode=st.session_state.get('dark_mode_active', False))
+            
+        # Handle link editing if a link was clicked
+        handle_link_edit(tab1)
             
         # --- Show device interface/IP table ---
         st.markdown("### Device Interface Details")
@@ -1374,6 +1551,10 @@ if template_choice != "Select...":
         if mcp_model is not None:
             devices = mcp_model["network_design"].get("devices", [])
             if devices:
+                # Initialize highlight variables
+                highlight_devices = set()
+                highlight_links = set()
+                
                 available_defs = {
                     "router": "iosv",
                     "switch": "iosvl2",
@@ -1390,9 +1571,23 @@ if template_choice != "Select...":
                 edited_devices = edit_devices_ui(devices, node_definitions, valid_types, context_prefix="chat")
                 if st.button("💾 Apply Edits to Devices (Chat)"):
                     mcp_model["network_design"]["devices"] = edited_devices
+                    # --- Auto-apply protocol config if protocol is set ---
+                    protocol = mcp_model["network_design"].get("protocol")
+                    if protocol:
+                        devices_with_config = generate_device_configs(
+                            edited_devices,
+                            mcp_model["network_design"].get("links", []),
+                            requested_protocol=protocol
+                        )
+                        mcp_model["network_design"]["devices"] = devices_with_config
                     st.success("✅ Updated device configurations applied.")
-                    # Use Plotly for visualization, passing dark_mode
-                    draw_network_topology_plotly(mcp_model, dark_mode=st.session_state.get('dark_mode_active', False))
+                    # Use Plotly for visualization, passing dark_mode and highlights
+                    draw_network_topology_plotly(
+                        mcp_model,
+                        dark_mode=st.session_state.get('dark_mode_active', False),
+                        highlight_devices=list(highlight_devices),
+                        highlight_links=list(highlight_links)
+                    )
                 if st.button("🔄 Reset Device Edits (Chat)"):
                     st.rerun()
             else:
@@ -1401,156 +1596,73 @@ if template_choice != "Select...":
             st.info("No topology loaded. Generate a topology first.")
 
     with tab3:
-        st.markdown("### 📋 Full Deployment Summary")
+        st.markdown("### 📋 Deployment Summary")
+        current_model_for_summary = st.session_state.get('last_mcp_model')
+        if current_model_for_summary and 'network_design' in current_model_for_summary:
+            devices_to_display = current_model_for_summary['network_design'].get('devices', [])
+            if devices_to_display:
+                summary_data = []
+                
+                def format_protocol_badges(protocol_list):
+                    badge_map = {
+                        "OSPF": "🟢 OSPF",
+                        "EIGRP": "🔵 EIGRP",
+                        "BGP": "🟣 BGP",
+                        "Static": "⚫ Static"
+                    }
+                    return ", ".join([badge_map.get(proto, proto) for proto in protocol_list])
+                
+                for dev in devices_to_display:
+                    name = dev.get("name", "Unnamed")
+                    dev_type = dev.get("type", "unknown").title()
+                    definition = dev.get("node_definition", "iosv")
+                    config = dev.get("config", "")
+                    protocols = []
+                    vlans = set()
+                    interfaces = []
+                    
+                    # Extract interface info
+                    if "interfaces" in dev:
+                        for iface in dev["interfaces"]:
+                            iface_str = f"{iface.get('name')} ({iface.get('ip')})"
+                            interfaces.append(iface_str)
+                    
+                    # Protocol detection from config
+                    if "router ospf" in config: protocols.append("OSPF")
+                    if "router eigrp" in config: protocols.append("EIGRP")
+                    if "router bgp" in config: protocols.append("BGP")
+                    if "ip route" in config: protocols.append("Static")
 
-        import re
-        if edited_devices:
-            summary_data = []
-            def format_protocol_badges(protocol_list):
-                badge_map = {
-                    "OSPF": "🟢 OSPF",
-                    "EIGRP": "🔵 EIGRP",
-                    "BGP": "🟣 BGP",
-                    "Static": "⚫ Static"
-                }
-                return ", ".join([badge_map.get(proto, proto) for proto in protocol_list])
-
-            for dev in edited_devices:
-                name = dev.get("name", "Unnamed")
-                dev_type = dev.get("type", "unknown").title()
-                definition = dev.get("node_definition", "iosv")
-                config = dev.get("config", "")
-                protocols = []
-                vlans = set()
-                interfaces = []
-                ospf_pid = ospf_area = ""
-                ospf_networks = []
-
-                # --- Protocol variables for EIGRP, BGP, Static ---
-                eigrp_as = ""
-                eigrp_networks = []
-                bgp_asn = ""
-                bgp_neighbors = []
-                bgp_networks = []
-                static_route_lines = []
-
-                current_iface = None
-                for line in config.splitlines():
-                    stripped = line.strip()
-                    if stripped.startswith("interface"):
-                        iface = stripped.split("interface")[-1].strip()
-                        interfaces.append(iface)
-                        current_iface = iface
-                    elif "ip address" in stripped:
-                        ip = stripped.split("ip address")[-1].strip().split()[0]
-                        if interfaces:
-                            interfaces[-1] = f"{interfaces[-1]} ({ip})"
-                    elif "encapsulation dot1Q" in stripped:
-                        vlan_id = stripped.split()[-1]
-                        vlans.add(vlan_id)
-                    elif stripped.startswith("router ospf"):
-                        ospf_pid = stripped.split()[-1]
-                    elif "area" in stripped and "network" in stripped:
-                        ospf_area = stripped.split("area")[-1].strip()
-                        ospf_networks.append(stripped.strip())
-
-                # Protocol detection
-                if "router ospf" in config: protocols.append("OSPF")
-                if "router eigrp" in config: protocols.append("EIGRP")
-                if "router bgp" in config: protocols.append("BGP")
-                if "ip route" in config: protocols.append("Static")
-
-                # --- Parse EIGRP ---
-                if "router eigrp" in config:
-                    eigrp_as_match = re.search(r"router eigrp (\d+)", config)
-                    eigrp_as = eigrp_as_match.group(1) if eigrp_as_match else ""
-                    eigrp_networks = re.findall(r"network (\d+\.\d+\.\d+\.\d+)", config)
-
-                # --- Parse BGP ---
-                if "router bgp" in config:
-                    bgp_asn_match = re.search(r"router bgp (\d+)", config)
-                    bgp_asn = bgp_asn_match.group(1) if bgp_asn_match else ""
-                    bgp_neighbors = re.findall(r"neighbor (\S+) remote-as \d+", config)
-                    bgp_network_matches = re.findall(r"network (\d+\.\d+\.\d+\.\d+) mask (\d+\.\d+\.\d+\.\d+)", config)
-                    for ip, mask in bgp_network_matches:
-                        bgp_networks.append(f"{ip} {mask}")
-
-                # --- Parse Static Routes ---
-                static_routes = re.findall(r"ip route (\d+\.\d+\.\d+\.\d+) (\d+\.\d+\.\d+\.\d+) (\d+\.\d+\.\d+\.\d+)", config)
-                static_route_lines = [f"{dest} {mask} {nh}" for dest, mask, nh in static_routes]
-
-                row = {
-                    "Device": name,
-                    "Type": dev_type,
-                    "Image": definition,
-                    "VLANs": ", ".join(sorted(vlans)) if vlans else "-",
-                    "Protocols": format_protocol_badges(protocols) if protocols else "None",
-                    "OSPF PID": ospf_pid,
-                    "OSPF Area": ospf_area,
-                    "OSPF Networks": "\n".join(ospf_networks) if ospf_networks else "-",
-                    # New protocol fields
-                    "EIGRP AS": eigrp_as,
-                    "EIGRP Networks": "\n".join(eigrp_networks) if eigrp_networks else "-",
-                    "BGP ASN": bgp_asn,
-                    "BGP Neighbors": "\n".join(bgp_neighbors) if bgp_neighbors else "-",
-                    "BGP Networks": "\n".join(bgp_networks) if bgp_networks else "-",
-                    "Static Routes": "\n".join(static_route_lines) if static_route_lines else "-",
-                }
-
-                # Add individual interface columns
-                for i in range(4):
-                    row[f"Interface {i+1}"] = interfaces[i] if i < len(interfaces) else "-"
-
-                summary_data.append(row)
-
-            # Determine which protocol columns are relevant
-            include_ospf = any("OSPF" in row.get("Protocols", "") for row in summary_data)
-            include_eigrp = any("EIGRP" in row.get("Protocols", "") for row in summary_data)
-            include_bgp = any("BGP" in row.get("Protocols", "") for row in summary_data)
-            include_static = any("Static" in row.get("Protocols", "") for row in summary_data)
-
-            # Drop unused protocol-specific fields
-            for row in summary_data:
-                if not include_ospf:
-                    row.pop("OSPF PID", None)
-                    row.pop("OSPF Area", None)
-                    row.pop("OSPF Networks", None)
-                if not include_eigrp:
-                    row.pop("EIGRP AS", None)
-                    row.pop("EIGRP Networks", None)
-                if not include_bgp:
-                    row.pop("BGP ASN", None)
-                    row.pop("BGP Neighbors", None)
-                    row.pop("BGP Networks", None)
-                if not include_static:
-                    row.pop("Static Routes", None)
-
-            df_summary = pd.DataFrame(summary_data)
-            st.dataframe(df_summary, use_container_width=True)
-
-            # --- Export & Print Options ---
-            st.markdown("#### 📤 Export & Print Options")
-
-            col_export1, col_export2 = st.columns(2)
-
-            with col_export1:
-                csv = df_summary.to_csv(index=False).encode("utf-8")
-                st.download_button(
-                    label="📥 Export Summary to CSV",
-                    data=csv,
-                    file_name="deployment_summary.csv",
-                    mime="text/csv"
-                )
-
-            with col_export2:
-                st.button("🖨️ Print View", on_click=lambda: st.markdown(
-                    """
-                    <script>
-                        window.print();
-                    </script>
-                    """,
-                    unsafe_allow_html=True
-                ))
+                    row = {
+                        "Device": name,
+                        "Type": dev_type,
+                        "Image": definition,
+                        "Protocols": format_protocol_badges(protocols) if protocols else "None"
+                    }
+                    
+                    # Add interface columns
+                    for i in range(4):
+                        row[f"Interface {i+1}"] = interfaces[i] if i < len(interfaces) else "-"
+                    
+                    summary_data.append(row)
+                
+                df_summary = pd.DataFrame(summary_data)
+                st.dataframe(df_summary, use_container_width=True)
+                
+                # Export options
+                if summary_data:
+                    st.markdown("#### 📄 Export Options")
+                    csv = df_summary.to_csv(index=False).encode("utf-8")
+                    st.download_button(
+                        label="📥 Export Summary to CSV",
+                        data=csv,
+                        file_name="network_summary.csv",
+                        mime="text/csv"
+                    )
+            else:
+                st.info("No devices to display in the summary.")
+        else:
+            st.info("No topology model available.")
 
     with tab4:
         st.markdown("### 🔍 Network Validation & Health Checks")
@@ -1601,6 +1713,130 @@ if template_choice != "Select...":
         else:
             st.info("ℹ️ No topology loaded. Generate or load a topology first.")
 
+    # --- Live Topology Validation ---
+    from NetworkValidator import NetworkValidator
+    links = st.session_state.get('last_mcp_model', {}).get('network_design', {}).get('links', [])
+    validator = NetworkValidator(devices, links)
+    validation_results = validator.validate_topology()
+    highlight_devices = set()
+    highlight_links = set()
+    if validation_results:
+        st.markdown('#### 🛡️ Live Topology Validation')
+        for result in validation_results:
+            if result["type"] == "error" or result["type"] == "warning":
+                # Try to extract device or link names from the message or category
+                if "device" in result["category"].lower() or "Device" in result["message"]:
+                    # Try to extract device name(s)
+                    for dev in devices:
+                        if dev["name"] in result["message"] or dev["name"] in result["category"]:
+                            highlight_devices.add(dev["name"])
+                if "link" in result["category"].lower() or "link" in result["message"].lower():
+                    # Try to extract link endpoints
+                    for link in links:
+                        if all(ep in result["message"] for ep in link["endpoints"]):
+                            highlight_links.add(tuple(link["endpoints"]))
+            if result["type"] == "error":
+                st.error(f"❌ {result['category']}: {result['message']}")
+            elif result["type"] == "warning":
+                st.warning(f"⚠️ {result['category']}: {result['message']}")
+            else:
+                st.info(f"ℹ️ {result['category']}: {result['message']}")
+    else:
+        st.success('✅ No validation issues found!')
+    # Pass highlights to the diagram (if called in this tab)
+    # Example: draw_network_topology_plotly(mcp_model, highlight_devices=list(highlight_devices), highlight_links=list(highlight_links))
+
+    # Add new AI Advisor tab
+    with tab5:
+        st.markdown("## 💡 AI Network Design Advisor")
+        
+        if 'last_mcp_model' in st.session_state and st.session_state['last_mcp_model']:
+            st.markdown("Use AI to get recommendations for improving your network design, addressing security concerns, and implementing best practices.")
+            
+            # Initialize AI suggestions state if needed
+            if 'ai_model' not in st.session_state:
+                st.session_state['ai_model'] = "gpt-4o"
+            if 'ai_suggestions' not in st.session_state:
+                st.session_state['ai_suggestions'] = None
+            if 'ai_suggestion_error' not in st.session_state:
+                st.session_state['ai_suggestion_error'] = None
+            
+            # Model selection and API key UI
+            col1, col2 = st.columns([2, 1])
+            with col1:
+                model = st.selectbox(
+                    "AI Model",
+                    options=["gpt-4o", "gpt-4", "gpt-3.5-turbo"],
+                    index=0
+                )
+            with col2:
+                custom_api_key = st.text_input(
+                    "API Key (optional)",
+                    type="password",
+                    help="Leave blank to use env variable"
+                )
+            
+            # Generate button
+            if st.button("✨ Generate Design Suggestions", key="generate_ai_advice", use_container_width=True):
+                with st.status("Analyzing your network design...") as status:
+                    try:
+                        import openai
+                        import json
+                        
+                        # Prepare the JSON for the AI
+                        topology_json = json.dumps(st.session_state['last_mcp_model']['network_design'], indent=2)
+                        
+                        # Create the prompt
+                        prompt = (
+                            "You are a network design expert. Analyze the following network topology (in JSON) and suggest improvements for redundancy, security, and best practices.\n\n"
+                            "Focus on:\n"
+                            "1. Redundancy - How to improve fault tolerance\n"
+                            "2. Security - Recommendations for securing the network\n"
+                            "3. Best practices - Configuration and design improvements\n\n"
+                            "Format your response with clear section headers and bullet points.\n\n" + topology_json
+                        )
+                        
+                        # Log debugging info
+                        st.session_state['ai_suggestion_error'] = None
+                        status.update(label="Connecting to OpenAI API...")
+                        
+                        # Make the API call
+                        client = openai.OpenAI(api_key=custom_api_key if custom_api_key else None)
+                        status.update(label="Generating recommendations...")
+                        response = client.chat.completions.create(
+                            model=model,
+                            messages=[
+                                {"role": "system", "content": "You are a network design expert."},
+                                {"role": "user", "content": prompt}
+                            ],
+                            max_tokens=800
+                        )
+                        
+                        # Store the suggestions in session state
+                        status.update(label="Processing response...", state="complete")
+                        st.session_state['ai_suggestions'] = response.choices[0].message.content
+                        
+                    except Exception as e:
+                        # Handle errors
+                        st.session_state['ai_suggestion_error'] = str(e)
+                        status.update(label=f"Error: {str(e)}", state="error")
+            
+            # Display suggestions or error
+            if st.session_state['ai_suggestion_error']:
+                st.error(f"❌ Error generating suggestions: {st.session_state['ai_suggestion_error']}")
+                st.info("If using a custom API key, verify it's valid and has access to the selected model.")
+            
+            if st.session_state['ai_suggestions']:
+                st.markdown("### Network Design Recommendations")
+                st.markdown(st.session_state['ai_suggestions'])
+                
+                # Add button to clear suggestions
+                if st.button("🧹 Clear Suggestions"):
+                    st.session_state['ai_suggestions'] = None
+                    st.rerun()
+        else:
+            st.info("ℹ️ Please generate or load a network topology first to get AI suggestions.")
+            
 # ----------------------
 # Save Current Topology as Template (Sidebar)
 # ----------------------
@@ -1669,22 +1905,24 @@ if user_input:
         try:
             # Avoid global declaration issues by always using st.session_state
             result = graph.invoke({"input": user_input})
-            st.write("DEBUG: Raw agent result:", result)  # Debug print
+            add_debug(f"Raw agent result: {result}")
+            st.session_state['last_agent_result'] = result
             output = result.get("output", None)
             
-            # 2. Only accept output if it is a dict (or valid JSON)
+            # 2. Normalize and handle different agent output formats
             def is_valid_topology_dict(d):
                 return (
                     isinstance(d, dict) and
-                    isinstance(d.get("devices", None), list) and
-                    isinstance(d.get("links", None), list)
+                    isinstance(d.get("devices", None), list) and len(d["devices"]) > 0 and
+                    isinstance(d.get("links", None), list) and len(d["links"]) > 0 and
+                    isinstance(d["devices"][0].get("name"), str) and len(d["devices"][0]["name"]) > 1 # Check for actual device names
                 )
 
             def normalize_links(topology):
-                # Convert 'source'/'target' to 'endpoints' if needed
-                for link in topology.get("links", []):
-                    if "source" in link and "target" in link:
-                        link["endpoints"] = [link.pop("source"), link.pop("target")]
+                if topology and "links" in topology:
+                    for link in topology.get("links", []):
+                        if "source" in link and "target" in link:
+                            link["endpoints"] = [link.pop("source"), link.pop("target")]
                 return topology
 
             # Try to parse output if it's a string
@@ -1693,374 +1931,255 @@ if user_input:
                     output = json.loads(output)
                 except Exception as e:
                     st.error(f"❌ Output could not be parsed as JSON: {e}")
-
-            # If output is a list, pick the one with the most devices and links
-            if isinstance(output, list):
-                best = None
-                best_score = -1
-                for candidate in output:
-                    if is_valid_topology_dict(candidate):
-                        # Calculate a score based on non-empty devices and links
-                        device_score = len([d for d in candidate["devices"] if isinstance(d.get("name"), str) and len(d.get("name", "")) > 1])
-                        link_score = len(candidate["links"])
-                        score = device_score + link_score
-                        if score > best_score:
-                            best = candidate
-                            best_score = score
-                output = best if best is not None else output[0] if isinstance(output, list) and len(output) > 0 else output
-
-            # If output is a dict, but has empty devices or links, try to warn the user
-            if output and is_valid_topology_dict(output):
-                output = normalize_links(output)
+                    output = None # Treat as invalid
+            
+            # --- Handle different output formats and fallbacks ---
+            final_topology = None
+            invalid_topology_reason = "Agent did not return a recognizable topology."
+            
+            if isinstance(output, dict):
+                # A) Check for minimal protocol-only output: {"protocol": "OSPF"}
+                if "protocol" in output and not output.get("devices") and not output.get("links"):
+                    st.info("Agent returned only protocol. Attempting to build topology from input...")
+                    try:
+                        topology_words = user_input.lower()
+                        count_match = re.search(r'(\d+)\s+(?:router|device|switch|site)', topology_words)
+                        count = int(count_match.group(1)) if count_match else 10
+                        topology_type = "mesh" # Default
+                        if "ring" in topology_words: topology_type = "ring"
+                        elif "star" in topology_words or "hub" in topology_words: topology_type = "star"
+                        elif "line" in topology_words or "bus" in topology_words: topology_type = "bus"
+                        device_type = "router" # Default
+                        if "switch" in topology_words: device_type = "switch"
+                        st.info(f"🔄 Creating a {topology_type} topology with {count} {device_type}s using {output['protocol']}")
+                        final_topology = create_template_topology(
+                            topology_type=topology_type, num_devices=count, protocol=output["protocol"], device_type=device_type
+                        )
+                    except Exception as e:
+                        st.error(f"❌ Error creating topology from bare protocol: {str(e)}")
+                        final_topology = None
+                        invalid_topology_reason = f"Failed to build topology from input and protocol: {e}"
                 
-                # Initialize flag properly
-                invalid_topology = False
-                
-                # Check for valid device names (not just single characters or generic terms)
-                valid_devices = [d for d in output["devices"] if isinstance(d.get("name"), str) and len(d.get("name", "")) > 1 and d["name"] not in ["S", "Routers"]]
-                
-                if not valid_devices or not output["links"]:
-                    # First try to detect if this is a common topology pattern
-                    pattern_result = detect_topology_pattern(user_input)
-                    
-                    if pattern_result:
-                        topology_type, num_devices, protocol, device_type = pattern_result
-                        st.info(f"🔄 Using template-based topology for {num_devices} {device_type}s in a {topology_type} topology" + 
-                               (f" with {protocol} protocol" if protocol else ""))
+                # B) Check for condensed format: {"devices":[{"type":"router","count":10,"connections":"mesh"}]}
+                elif output.get("devices") and isinstance(output["devices"], list) and any("count" in d and "connections" in d for d in output["devices"]):
+                    st.info("Agent returned condensed format. Expanding...")
+                    try:
+                        expanded_devices, expanded_links = [], []
+                        protocol_from_condensed = None
+                        for device_group in output["devices"]:
+                            if "count" in device_group and "connections" in device_group:
+                                count = device_group.get("count", 0)
+                                connections = device_group.get("connections", "").lower()
+                                dev_type = device_group.get("type", "router")
+                                for i in range(1, count + 1):
+                                    expanded_devices.append({"name": f"{dev_type.capitalize()}{i}", "type": dev_type})
+                                if connections == "mesh":
+                                    for i in range(count): 
+                                        for j in range(i + 1, count):
+                                            expanded_links.append({"endpoints": [f"{dev_type.capitalize()}{i+1}", f"{dev_type.capitalize()}{j+1}"], "link_type": "ethernet"})
+                                elif connections == "ring":
+                                     for i in range(count):
+                                         next_i = (i + 1) % count
+                                         expanded_links.append({"endpoints": [f"{dev_type.capitalize()}{i+1}", f"{dev_type.capitalize()}{next_i+1}"], "link_type": "ethernet"})
+                                elif connections == "star":
+                                     for i in range(1, count):
+                                         expanded_links.append({"endpoints": [f"{dev_type.capitalize()}1", f"{dev_type.capitalize()}{i+1}"], "link_type": "ethernet"})
                         
-                        try:
-                            # Generate template topology
-                            output = create_template_topology(
-                                topology_type=topology_type,
-                                num_devices=num_devices,
-                                protocol=protocol,
-                                device_type=device_type
-                            )
-                            
-                            # Safety check to make sure output is valid
-                            if not output or not isinstance(output, dict) or "devices" not in output or "links" not in output:
-                                st.error(f"❌ Error generating topology template. Invalid output structure.")
-                                st.session_state['chat_history'].append({
-                                    "role": "assistant", 
-                                    "text": "❌ There was an error generating the topology. Please try again with a different description."
-                                })
-                                invalid_topology = True
-                            else:
-                                # Update valid_devices for later use
-                                valid_devices = output.get("devices", [])
-                                # Reset invalid flag since we now have a valid topology
-                                invalid_topology = False
-                        except Exception as e:
-                            st.error(f"❌ Error generating topology template: {str(e)}")
-                            st.session_state['chat_history'].append({
-                                "role": "assistant", 
-                                "text": f"❌ Error generating topology: {str(e)}. Please try again."
-                            })
-                            invalid_topology = True
-                    else:
-                        st.error("❌ The agent did not generate a valid topology. Please try a more specific description (e.g., '6 routers named R1-R6 connected in a ring with ethernet links').")
-                        st.write("DEBUG: Agent output had invalid devices or no links:", output)
-                        
-                        # Add the error to chat history
-                        st.session_state['chat_history'].append({
-                            "role": "assistant", 
-                            "text": "❌ I couldn't generate a valid network topology from that description. Try a more specific pattern like '6 routers in a ring topology using OSPF' or '3 switches in a star topology'."
-                        })
-                        # Mark as invalid
-                        invalid_topology = True
+                        if expanded_devices and expanded_links:
+                            final_topology = {"devices": expanded_devices, "links": expanded_links}
+                            protocols_list = output.get("protocols", [])
+                            if protocols_list and isinstance(protocols_list, list) and protocols_list[0].get("name"):
+                                final_topology["protocol"] = protocols_list[0]["name"].upper()
+                            st.info(f"🔄 Expanded to {len(expanded_devices)} devices and {len(expanded_links)} links.")
+                        else:
+                            invalid_topology_reason = "Failed to expand condensed format."
+                             
+                    except Exception as e:
+                        st.error(f"❌ Error expanding condensed topology: {str(e)}")
+                        final_topology = None
+                        invalid_topology_reason = f"Exception during condensed expansion: {e}"
+
+                # C) Check if the output *is* already a valid topology dict
+                elif is_valid_topology_dict(output):
+                    st.info("Agent returned a valid topology structure.")
+                    final_topology = normalize_links(output)
+
+            # D) Fallback: If no valid topology yet, try pattern detection on user input
+            if not final_topology:
+                st.warning("Agent output was insufficient. Trying pattern detection on input...")
+                pattern_result = detect_topology_pattern(user_input)
+                if pattern_result:
+                    topology_type, num_devices, protocol, device_type = pattern_result
+                    st.info(f"🔄 Using pattern detection: {num_devices} {device_type}s in a {topology_type} topology" + (f" with {protocol} protocol" if protocol else ""))
+                    try:
+                        final_topology = create_template_topology(
+                            topology_type=topology_type, num_devices=num_devices, protocol=protocol, device_type=device_type
+                        )
+                    except Exception as e:
+                        st.error(f"❌ Error generating topology template: {str(e)}")
+                        final_topology = None
+                        invalid_topology_reason = f"Failed pattern detection generation: {e}"
+                else:
+                    invalid_topology_reason = "Could not detect a standard pattern in the input either."
+
+            # --- Process the final topology or show error ---
+            if final_topology and is_valid_topology_dict(final_topology):
+                # Create the proper structure that the rest of the app expects
+                network_model = {"network_design": final_topology}
+                st.session_state['last_mcp_model'] = network_model
+                st.success("✅ Network topology generated successfully!")
+                add_debug(f"Using final topology: {final_topology}")
                 
-                # Only proceed if we have a valid topology
-                if not invalid_topology:
-                    # Ensure our final output has valid structure
-                    if not isinstance(output, dict):
-                        st.error("❌ Invalid topology structure detected.")
-                        invalid_topology = True  # Set flag instead of return
-                    
-                    # Create the proper structure that the rest of the app expects
-                    if not invalid_topology:  # Check flag before continuing
-                        network_model = {
-                            "network_design": output
+                try:
+                    vxlan_enabled = assign_ip_addresses(final_topology.get("devices", []), final_topology.get("links", []))
+                    requested_protocol = final_topology.get("protocol")
+                    if requested_protocol:
+                        st.info(f"⚙️ Generating config for {requested_protocol}...")
+                        devices_with_config = generate_device_configs(final_topology["devices"], final_topology["links"], requested_protocol=requested_protocol)
+                        network_model["network_design"]["devices"] = devices_with_config
+                        st.session_state['last_mcp_model'] = network_model # Ensure session has updated devices
+                        st.info(f"✅ {requested_protocol} config generated.")
+                    if vxlan_enabled: st.info("🔄 VXLAN overlay configured...")
+                except Exception as e:
+                    st.error(f"❌ Error during IP/Config generation: {str(e)}")
+                
+                st.session_state['chat_history'].append({
+                    "role": "assistant", 
+                    "text": f"✅ Created network with {len(final_topology['devices'])} devices, {len(final_topology['links'])} links" + (f" using {final_topology['protocol']}." if final_topology.get('protocol') else '.')
+                })
+                
+                # Create tabs (ensure this happens only once after success)
+                tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["🖼 Topology Viewer", "🛠 Customize Devices", "📋 Deployment Summary", "🔍 Validation & Health", "💡 AI Advisor", "🐞 Debug"])
+                
+                with tab1:
+                    st.success(f"✅ Network topology generated successfully!")
+                    with st.spinner("Rendering network diagram..."):
+                        draw_network_topology_plotly(network_model, dark_mode=st.session_state.get('dark_mode_active', False))
+                    handle_link_edit(tab1)
+                    st.markdown("### Device Interface Details")
+                    # Show device interface/IP table 
+                    devices = final_topology.get("devices", [])
+                    for dev in devices:
+                        st.markdown(f"**{dev['name']} ({dev['type']})**")
+                        if "interfaces" in dev and dev["interfaces"]:
+                            st.table([
+                                {
+                                    "Interface": iface["name"],
+                                    "IP Address": iface["ip"],
+                                    "Mask": iface["mask"],
+                                    "Connected To": iface.get("link_to", "-")
+                                }
+                                for iface in dev["interfaces"]
+                            ])
+                        else:
+                            st.info("No interfaces assigned.")
+                with tab2:
+                    st.subheader("🛠️ Customize Device Configurations")
+                    current_model = st.session_state.get('last_mcp_model')
+                    devices_to_edit = current_model["network_design"].get("devices", [])
+                    if devices_to_edit:
+                        # Initialize highlight variables
+                        highlight_devices = set()
+                        highlight_links = set()
+                        
+                        available_defs = {
+                            "router": "iosv", "switch": "iosvl2", "firewall": "asav",
+                            "server": "ubuntu", "ext-server": "ext-server", "csr": "csr1000v",
+                            "nxos": "nxosv9000", "win10": "win10-desktop", "alpine": "alpine"
                         }
-                        
-                        # Verify network_model structure
-                        if not isinstance(network_model, dict) or "network_design" not in network_model:
-                            st.error("❌ Invalid network model structure.")
-                            invalid_topology = True  # Set flag instead of return
-                        
-                        # Store in session state
-                        if not invalid_topology:  # Check flag before continuing
-                            st.session_state['last_mcp_model'] = network_model
+                        valid_types = list(available_defs.keys())
+                        node_definitions = available_defs
+                        edited_devices = edit_devices_ui(devices_to_edit, node_definitions, valid_types, context_prefix="generated")
+                        if st.button("💾 Apply Edits to Devices", key="apply_edits_generated"):
+                            current_model["network_design"]["devices"] = edited_devices
+                            st.session_state['last_mcp_model'] = current_model
+                            st.success("✅ Updated device configurations applied.")
+                            draw_network_topology_plotly(current_model, dark_mode=st.session_state.get('dark_mode_active', False))
+                        if st.button("🔄 Reset Device Edits", key="reset_edits_generated"):
+                            st.rerun()
+                with tab3:
+                    st.markdown("### 📋 Deployment Summary")
+                    current_model_for_summary = st.session_state.get('last_mcp_model')
+                    if current_model_for_summary and 'network_design' in current_model_for_summary:
+                        devices_to_display = current_model_for_summary['network_design'].get('devices', [])
+                        if devices_to_display:
+                            summary_data = []
                             
-                            st.success("✅ Network topology generated successfully!")
-                            st.write("DEBUG: Using topology:", output)
+                            def format_protocol_badges(protocol_list):
+                                badge_map = {
+                                    "OSPF": "🟢 OSPF",
+                                    "EIGRP": "🔵 EIGRP",
+                                    "BGP": "🟣 BGP",
+                                    "Static": "⚫ Static"
+                                }
+                                return ", ".join([badge_map.get(proto, proto) for proto in protocol_list])
                             
-                            # Safety check before calling IP assignment
-                            try:
-                                # Assign IPs first (modifies devices/links in-place if needed for VXLAN)
-                                vxlan_enabled = assign_ip_addresses(output.get("devices", []), output.get("links", []))
+                            for dev in devices_to_display:
+                                name = dev.get("name", "Unnamed")
+                                dev_type = dev.get("type", "unknown").title()
+                                definition = dev.get("node_definition", "iosv")
+                                config = dev.get("config", "")
+                                protocols = []
+                                vlans = set()
+                                interfaces = []
+                                
+                                # Extract interface info
+                                if "interfaces" in dev:
+                                    for iface in dev["interfaces"]:
+                                        iface_str = f"{iface.get('name')} ({iface.get('ip')})"
+                                        interfaces.append(iface_str)
+                                
+                                # Protocol detection from config
+                                if "router ospf" in config: protocols.append("OSPF")
+                                if "router eigrp" in config: protocols.append("EIGRP")
+                                if "router bgp" in config: protocols.append("BGP")
+                                if "ip route" in config: protocols.append("Static")
 
-                                # --- Generate Protocol Config --- 
-                                requested_protocol = output.get("protocol")
-                                if requested_protocol:
-                                    st.info(f"⚙️ Generating config for {requested_protocol}...")
-                                    # Get devices/links potentially modified by assign_ip_addresses
-                                    current_devices = output.get("devices", [])
-                                    current_links = output.get("links", [])
-                                    # Generate configs including the requested protocol
-                                    devices_with_config = generate_device_configs(current_devices, current_links, requested_protocol=requested_protocol)
-                                    # --- IMPORTANT: Update the model in session state --- 
-                                    network_model["network_design"]["devices"] = devices_with_config
-                                    st.session_state['last_mcp_model'] = network_model # Ensure session has updated devices
-                                    st.info(f"✅ {requested_protocol} config generated.")
-                                    
-                                if vxlan_enabled:
-                                    st.info("🔄 VXLAN overlay configured with appropriate VTEPs and VNIs")
-                            except Exception as e:
-                                st.error(f"❌ Error during IP/Config generation: {str(e)}")
-                            
-                            # Format and add the response to chat history
-                            st.session_state['chat_history'].append({
-                                "role": "assistant", 
-                                "text": f"✅ Created a network with {len(valid_devices)} devices and {len(output['links'])} links."
-                            })
-                            
-                            # Create tabs for viewing and editing the generated topology
-                            tab1, tab2, tab3, tab4 = st.tabs(["🖼 Topology Viewer", "🛠 Customize Devices", "📋 Deployment Summary", "🔍 Validation & Health"])
-                            
-                            with tab1:
-                                st.success(f"✅ Network topology generated successfully!")
+                                row = {
+                                    "Device": name,
+                                    "Type": dev_type,
+                                    "Image": definition,
+                                    "Protocols": format_protocol_badges(protocols) if protocols else "None"
+                                }
                                 
-                                # Remove the visualization selector radio button
-                                # viz_option = st.radio(...)
+                                # Add interface columns
+                                for i in range(4):
+                                    row[f"Interface {i+1}"] = interfaces[i] if i < len(interfaces) else "-"
                                 
-                                with st.spinner("Rendering network diagram..."):
-                                    # Always call Plotly version, passing dark_mode
-                                    draw_network_topology_plotly(network_model, dark_mode=st.session_state.get('dark_mode_active', False))
-                                    
-                                # Show device interface/IP table 
-                                st.markdown("### Device Interface Details")
-                                for dev in output["devices"]:
-                                    st.markdown(f"**{dev['name']} ({dev['type']})**")
-                                    if "interfaces" in dev and dev["interfaces"]:
-                                        st.table([
-                                            {
-                                                "Interface": iface["name"],
-                                                "IP Address": iface["ip"],
-                                                "Mask": iface["mask"],
-                                                "Connected To": iface.get("link_to", "-")
-                                            }
-                                            for iface in dev["interfaces"]
-                                        ])
-                                    else:
-                                        st.info("No interfaces assigned.")
+                                summary_data.append(row)
                             
-                            with tab2:
-                                st.subheader("🛠️ Customize Device Configurations")
-                                # Device customization section
-                                if 'last_mcp_model' in st.session_state:
-                                    current_model = st.session_state.get('last_mcp_model')
-                                    # Use devices directly from the current_model for consistency
-                                    devices_to_edit = current_model["network_design"].get("devices", [])
-                                    if devices_to_edit:
-                                        available_defs = {
-                                            "router": "iosv",
-                                            "switch": "iosvl2",
-                                            "firewall": "asav",
-                                            "server": "ubuntu",
-                                            "ext-server": "ext-server",
-                                            "csr": "csr1000v",
-                                            "nxos": "nxosv9000",
-                                            "win10": "win10-desktop",
-                                            "alpine": "alpine"
-                                        }
-                                        valid_types = list(available_defs.keys())
-                                        node_definitions = available_defs
-                                        # Pass the devices from the model to the editor
-                                        edited_devices = edit_devices_ui(devices_to_edit, node_definitions, valid_types, context_prefix="generated")
-                                        if st.button("💾 Apply Edits to Devices", key="apply_edits_generated"):
-                                            # Update the model in session state directly
-                                            current_model["network_design"]["devices"] = edited_devices
-                                            st.session_state['last_mcp_model'] = current_model # Update session state
-                                            st.success("✅ Updated device configurations applied.")
-                                            # Use Plotly for visualization, passing dark_mode
-                                            draw_network_topology_plotly(current_model, dark_mode=st.session_state.get('dark_mode_active', False))
-                                        if st.button("🔄 Reset Device Edits", key="reset_edits_generated"):
-                                            st.rerun()
+                            df_summary = pd.DataFrame(summary_data)
+                            st.dataframe(df_summary, use_container_width=True)
                             
-                            with tab3:
-                                st.markdown("### 📋 Deployment Summary")
-                                import re
-                                
-                                # Always use the model from session state for the summary
-                                if 'last_mcp_model' in st.session_state:
-                                    current_model_for_summary = st.session_state.get('last_mcp_model')
-                                    devices_for_summary = current_model_for_summary["network_design"].get("devices", [])
-                                    
-                                    if devices_for_summary:
-                                        summary_data = []  # List to hold all device summary rows
-                                        
-                                        def format_protocol_badges(protocol_list):
-                                            badge_map = {
-                                                "OSPF": "🟢 OSPF",
-                                                "EIGRP": "🔵 EIGRP",
-                                                "BGP": "🟣 BGP",
-                                                "Static": "⚫ Static"
-                                            }
-                                            return ", ".join([badge_map.get(proto, proto) for proto in protocol_list])
-                                        
-                                        # Process each device individually and add to summary_data
-                                        for dev in devices_for_summary:
-                                            name = dev.get("name", "Unnamed")
-                                            dev_type = dev.get("type", "unknown").title()
-                                            definition = dev.get("node_definition", "iosv")
-                                            config = dev.get("config", "")
-                                            protocols = []
-                                            vlans = set()
-                                            interfaces = []
-                                            ospf_pid = ospf_area = ""
-                                            ospf_networks = []
-                                            eigrp_as = ""
-                                            eigrp_networks = []
-                                            bgp_asn = ""
-                                            bgp_neighbors = []
-                                            bgp_networks = []
-                                            static_route_lines = []
-                                            
-                                            # Detect interfaces from the 'interfaces' list
-                                            if "interfaces" in dev:
-                                                for iface in dev["interfaces"]:
-                                                    iface_name = iface.get("name", "")
-                                                    ip = iface.get("ip", "")
-                                                    interfaces.append(f"{iface_name} ({ip})")
-                                            
-                                            # Detect protocol from the model
-                                            model_protocol = current_model_for_summary["network_design"].get("protocol")
-                                            if model_protocol and model_protocol not in protocols:
-                                                protocols.append(model_protocol)
-                                            
-                                            # Parse config for VLANs, static routes, etc.
-                                            if config:
-                                                for line in config.splitlines():
-                                                    stripped = line.strip()
-                                                    if "encapsulation dot1Q" in stripped:
-                                                        vlan_id = stripped.split()[-1]
-                                                        vlans.add(vlan_id)
-                                                    elif stripped.startswith("router ospf"):
-                                                        ospf_pid = stripped.split()[-1]
-                                                    elif "area" in stripped and "network" in stripped:
-                                                        ospf_area = stripped.split("area")[-1].strip()
-                                                        ospf_networks.append(stripped.strip())
-                                            
-                                            # Protocol detection from config (more reliable)
-                                            if "router ospf" in config:
-                                                if "OSPF" not in protocols:
-                                                    protocols.append("OSPF")
-                                            if "router eigrp" in config: 
-                                                if "EIGRP" not in protocols:
-                                                    protocols.append("EIGRP")
-                                            if "router bgp" in config: 
-                                                if "BGP" not in protocols:
-                                                    protocols.append("BGP")
-                                            if "ip route" in config: 
-                                                if "Static" not in protocols:
-                                                    protocols.append("Static")
-                                            
-                                            # --- Parse EIGRP ---
-                                            if "router eigrp" in config:
-                                                eigrp_as_match = re.search(r"router eigrp (\d+)", config)
-                                                eigrp_as = eigrp_as_match.group(1) if eigrp_as_match else ""
-                                                eigrp_networks = re.findall(r"network (\d+\.\d+\.\d+\.\d+)", config)
-                                            
-                                            # --- Parse BGP ---
-                                            if "router bgp" in config:
-                                                bgp_asn_match = re.search(r"router bgp (\d+)", config)
-                                                bgp_asn = bgp_asn_match.group(1) if bgp_asn_match else ""
-                                                bgp_neighbors = re.findall(r"neighbor (\S+) remote-as \d+", config)
-                                                bgp_network_matches = re.findall(r"network (\d+\.\d+\.\d+\.\d+) mask (\d+\.\d+\.\d+\.\d+)", config)
-                                                for ip_bgp, mask_bgp in bgp_network_matches:
-                                                    bgp_networks.append(f"{ip_bgp} {mask_bgp}")
-                                            
-                                            # --- Parse Static Routes ---
-                                            static_routes = re.findall(r"ip route (\d+\.\d+\.\d+\.\d+) (\d+\.\d+\.\d+\.\d+) (\d+\.\d+\.\d+\.\d+)", config)
-                                            static_route_lines = [f"{dest} {mask} {nh}" for dest, mask, nh in static_routes]
-                                            
-                                            # Build the row for THIS device
-                                            this_device_row = {
-                                                "Device": name,
-                                                "Type": dev_type,
-                                                "Image": definition,
-                                                "VLANs": ", ".join(sorted(vlans)) if vlans else "-",
-                                                "Protocols": format_protocol_badges(protocols) if protocols else "None",
-                                                "OSPF PID": ospf_pid,
-                                                "OSPF Area": ospf_area,
-                                                "OSPF Networks": "\n".join(ospf_networks) if ospf_networks else "-",
-                                                "EIGRP AS": eigrp_as,
-                                                "EIGRP Networks": "\n".join(eigrp_networks) if eigrp_networks else "-",
-                                                "BGP ASN": bgp_asn,
-                                                "BGP Neighbors": "\n".join(bgp_neighbors) if bgp_neighbors else "-",
-                                                "BGP Networks": "\n".join(bgp_networks) if bgp_networks else "-",
-                                                "Static Routes": "\n".join(static_route_lines) if static_route_lines else "-",
-                                            }
-                                            
-                                            # Add individual interface columns dynamically
-                                            max_interfaces_in_row = len(interfaces)
-                                            for i in range(max_interfaces_in_row):
-                                                this_device_row[f"Interface {i+1}"] = interfaces[i]
-                                            
-                                            # Add THIS device's row to the summary data
-                                            summary_data.append(this_device_row)
-                                        
-                                        # Determine max interfaces found across all devices for dynamic columns
-                                        max_interfaces_found = 0
-                                        for d in devices_for_summary:
-                                            max_interfaces_found = max(max_interfaces_found, len(d.get("interfaces", [])))
-                                        
-                                        # Now outside the loop, process all collected rows
-                                        df_summary = pd.DataFrame(summary_data)
-                                        
-                                        # Ensure all potential interface columns exist, filling with '-'
-                                        for i in range(max_interfaces_found):
-                                            col_name = f"Interface {i+1}"
-                                            if col_name not in df_summary.columns:
-                                                df_summary[col_name] = '-' 
-                                        
-                                        # Determine which protocol columns are relevant
-                                        # ... (protocol column dropping logic remains the same) ...
-                                        include_ospf = any("OSPF" in row.get("Protocols", "") for row in summary_data)
-                                        include_eigrp = any("EIGRP" in row.get("Protocols", "") for row in summary_data)
-                                        include_bgp = any("BGP" in row.get("Protocols", "") for row in summary_data)
-                                        include_static = any("Static" in row.get("Protocols", "") for row in summary_data)
-                                        
-                                        columns_to_drop = []
-                                        if not include_ospf:
-                                            columns_to_drop.extend(["OSPF PID", "OSPF Area", "OSPF Networks"])
-                                        if not include_eigrp:
-                                            columns_to_drop.extend(["EIGRP AS", "EIGRP Networks"])
-                                        if not include_bgp:
-                                            columns_to_drop.extend(["BGP ASN", "BGP Neighbors", "BGP Networks"])
-                                        if not include_static:
-                                            columns_to_drop.extend(["Static Routes"])
-                                        
-                                        # Drop columns if they exist in the DataFrame
-                                        actual_columns_to_drop = [col for col in columns_to_drop if col in df_summary.columns]
-                                        if actual_columns_to_drop:
-                                             df_summary = df_summary.drop(columns=actual_columns_to_drop)
-                                        
-                                        # Display as dataframe
-                                        st.dataframe(df_summary, use_container_width=True)
-                                    else:
-                                        st.info("No devices available in the topology.")
-                                else:
-                                    st.info("No topology loaded. Generate a topology first.")
+                            # Export options
+                            if summary_data:
+                                st.markdown("#### 📄 Export Options")
+                                csv = df_summary.to_csv(index=False).encode("utf-8")
+                                st.download_button(
+                                    label="📥 Export Summary to CSV",
+                                    data=csv,
+                                    file_name="network_summary.csv",
+                                    mime="text/csv"
+                                )
+                        else:
+                            st.info("No devices to display in the summary.")
+                    else:
+                        st.info("No topology model available.")
+                # with tab4:  # Placeholder for validation tab if needed
+                #     st.markdown("### 🔍 Validation & Health")
+
+            else:
+                # Show error if no valid topology could be determined
+                st.error(f"❌ Failed to generate a valid topology. Reason: {invalid_topology_reason}")
+                add_debug(f"Agent output was: {output}")
+                st.session_state['chat_history'].append({
+                    "role": "assistant", 
+                    "text": f"❌ I couldn't generate a valid network topology. Reason: {invalid_topology_reason}. Try a clearer description like '6 routers in a ring using OSPF'."
+                })
+
         except Exception as e:
             st.error(f"❌ An error occurred: {str(e)}")
             st.error("Please try again with a different description.")
-            
-            # Add the error to chat history
-            st.session_state['chat_history'].append({
-                "role": "assistant", 
-                "text": f"❌ An error occurred: {str(e)}. Please try again with a different description."
-            })
 
 # Only render chat messages from history (once)
 for message in st.session_state['chat_history']:
@@ -2106,10 +2225,10 @@ with col2:
         try:
             with open(load_path, "r") as f:
                 loaded_mcp_model = json.load(f)
-            st.session_state['last_mcp_model'] = loaded_mcp_model # Load into session
-            st.success(f"✅ Loaded `{selected_file}` into session.")
-            # Trigger rerun to display the loaded model in tabs
-            st.rerun() 
+                st.session_state['last_mcp_model'] = loaded_mcp_model # Load into session
+                st.success(f"✅ Loaded `{selected_file}` into session.")
+                # Trigger rerun to display the loaded model in tabs
+                st.rerun() 
         except Exception as e:
             st.error(f"❌ Failed to load {selected_file}: {e}")
 
@@ -2211,4 +2330,189 @@ if st.button("🔍 Test CML Connection"):
 # Ensure last_mcp_model exists if needed by downstream components
 if 'last_mcp_model' not in st.session_state:
     st.session_state['last_mcp_model'] = None
+
+with st.sidebar.expander("📤 Export / 📥 Import Topology", expanded=False):
+    # Export as JSON
+    if 'last_mcp_model' in st.session_state and st.session_state['last_mcp_model']:
+        json_str = json.dumps(st.session_state['last_mcp_model'], indent=2)
+        st.download_button(
+            label="Export Topology as JSON",
+            data=json_str,
+            file_name="network_topology.json",
+            mime="application/json"
+        )
+        # Export as YAML
+        yaml_str = yaml.dump(st.session_state['last_mcp_model'], sort_keys=False)
+        st.download_button(
+            label="Export Topology as YAML",
+            data=yaml_str,
+            file_name="network_topology.yaml",
+            mime="text/yaml"
+        )
+    else:
+        st.info("No topology loaded to export.")
+    # Import
+    uploaded_file = st.file_uploader("Import Topology (JSON or YAML)", type=["json", "yaml", "yml"])
+    if uploaded_file:
+        try:
+            if uploaded_file.name.endswith(".json"):
+                imported = json.load(uploaded_file)
+            else:
+                imported = yaml.safe_load(uploaded_file)
+            # Basic validation
+            if isinstance(imported, dict) and ("network_design" in imported or ("devices" in imported and "links" in imported)):
+                # Accept both full model or just network_design dict
+                if "network_design" not in imported:
+                    imported = {"network_design": imported}
+                st.session_state['last_mcp_model'] = imported
+                st.success(f"✅ Imported topology from {uploaded_file.name}")
+                st.rerun()
+            else:
+                st.error("❌ Invalid topology file format.")
+        except Exception as e:
+            st.error(f"❌ Failed to import: {e}")
+
+# Initialize link editing state in session state
+if 'selected_link' not in st.session_state:
+    st.session_state['selected_link'] = None
+
+# Function to handle link editing in topology viewer
+def handle_link_edit(tab_container):
+    # Check if a link is selected
+    if st.session_state['selected_link']:
+        # Display a form to edit the selected link
+        with tab_container:
+            link_endpoints = st.session_state['selected_link'].split('|')
+            if len(link_endpoints) == 2:
+                source, target = link_endpoints
+                st.markdown(f"### 🔗 Edit Link: {source} ↔ {target}")
+                
+                # Get current link data from model
+                model = st.session_state.get('last_mcp_model', {})
+                links = model.get('network_design', {}).get('links', [])
+                current_link = None
+                link_index = -1
+                
+                for i, link in enumerate(links):
+                    if 'endpoints' in link and len(link['endpoints']) == 2:
+                        if (link['endpoints'][0] == source and link['endpoints'][1] == target) or \
+                           (link['endpoints'][0] == target and link['endpoints'][1] == source):
+                            current_link = link
+                            link_index = i
+                            break
+                
+                if current_link:
+                    # Create form to edit link properties
+                    with st.form("edit_link_form"):
+                        link_type = st.selectbox(
+                            "Link Type",
+                            ["ethernet", "serial", "vxlan", "wireless", "internet"],
+                            index=["ethernet", "serial", "vxlan", "wireless", "internet"].index(current_link.get('link_type', 'ethernet'))
+                        )
+                        
+                        # Additional properties based on link type
+                        bandwidth = st.number_input(
+                            "Bandwidth (Mbps)",
+                            min_value=1,
+                            max_value=10000,
+                            value=current_link.get('bandwidth', 1000)
+                        )
+                        
+                        delay = st.number_input(
+                            "Delay (ms)",
+                            min_value=0,
+                            max_value=1000,
+                            value=current_link.get('delay', 0)
+                        )
+                        
+                        if link_type == "vxlan":
+                            vni = st.number_input(
+                                "VXLAN VNI",
+                                min_value=1,
+                                max_value=16777215,
+                                value=current_link.get('vni', 10000)
+                            )
+                        
+                        col1, col2, col3 = st.columns(3)
+                        with col1:
+                            update = st.form_submit_button("Update Link")
+                        with col2:
+                            delete = st.form_submit_button("🗑️ Delete Link")
+                        with col3:
+                            cancel = st.form_submit_button("Cancel")
+                        
+                        if update:
+                            # Update link properties
+                            current_link['link_type'] = link_type
+                            current_link['bandwidth'] = bandwidth
+                            current_link['delay'] = delay
+                            if link_type == "vxlan":
+                                current_link['vni'] = vni
+                                current_link['is_overlay'] = True
+                            
+                            # Update model
+                            links[link_index] = current_link
+                            model['network_design']['links'] = links
+                            st.session_state['last_mcp_model'] = model
+                            st.session_state['selected_link'] = None
+                            st.success(f"✅ Link {source} ↔ {target} updated")
+                            st.rerun()
+                        
+                        elif delete:
+                            # Remove the link
+                            links.pop(link_index)
+                            model['network_design']['links'] = links
+                            st.session_state['last_mcp_model'] = model
+                            st.session_state['selected_link'] = None
+                            st.success(f"✅ Link {source} ↔ {target} deleted")
+                            st.rerun()
+                        
+                        elif cancel:
+                            st.session_state['selected_link'] = None
+                            st.rerun()
+                else:
+                    st.error(f"❌ Link not found in model")
+                    st.session_state['selected_link'] = None
+
+# Add debug storage in session state initialization
+if 'debug_messages' not in st.session_state:
+    st.session_state['debug_messages'] = []
+
+# Helper function to add debug messages
+def add_debug(message):
+    """Add a debug message to session state for display in the debug tab"""
+    timestamp = datetime.now().strftime("%H:%M:%S")
+    st.session_state['debug_messages'].append(f"[{timestamp}] {message}")
+    # Limit to last 100 messages to prevent excessive memory usage
+    if len(st.session_state['debug_messages']) > 100:
+        st.session_state['debug_messages'] = st.session_state['debug_messages'][-100:]
+
+# Create a dedicated Debug tab that's always available
+debug_tab = st.expander("🐞 Debug Information", expanded=False)
+with debug_tab:
+    st.markdown("This tab shows detailed debug information for troubleshooting.")
+    
+    # Display debug messages
+    if st.session_state['debug_messages']:
+        st.markdown("### Debug Messages")
+        # Use a container instead of an expander
+        debug_container = st.container()
+        with debug_container:
+            for msg in reversed(st.session_state['debug_messages']):
+                st.text(msg)
+    
+    # Raw agent result display
+    if 'last_agent_result' in st.session_state:
+        st.markdown("### Last Agent Result")
+        st.json(st.session_state['last_agent_result'])
+    
+    # Final topology display
+    if 'last_mcp_model' in st.session_state:
+        st.markdown("### Final Topology")
+        st.json(st.session_state['last_mcp_model'])
+    
+    # Clear debug button
+    if st.button("🧹 Clear Debug Log"):
+        st.session_state['debug_messages'] = []
+        st.rerun()
 

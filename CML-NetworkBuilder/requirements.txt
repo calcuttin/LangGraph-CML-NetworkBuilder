@@ -1,8 +1,10 @@
 streamlit>=1.25.0
 langgraph
 langchain
+langchain-openai
 openai
 python-dotenv
 pyvis
 httpx
 pandas
+plotly

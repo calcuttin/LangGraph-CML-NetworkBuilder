@@ -31,7 +31,15 @@ def parse_network_request(text: str) -> dict:
         for i in range(n):
             for j in range(i+1, n):
                 links.append({"endpoints": [f"Router{i+1}", f"Router{j+1}"], "link_type": "ethernet"})
-        return {"devices": devices, "links": links}
+        # --- Protocol detection ---
+        for proto in ["bgp", "ospf", "eigrp", "static"]:
+            if proto in text:
+                protocol = proto.upper()
+                break
+        result = {"devices": devices, "links": links}
+        if protocol:
+            result["protocol"] = protocol
+        return result
 
     # --- Existing: N sites in a ring topology ---
     ring_site_match = re.search(r'(\d+)\s+sites?\s+.*ring\s+topology', text)
@@ -51,7 +59,15 @@ def parse_network_request(text: str) -> dict:
         for i in range(n):
             next_idx = (i + 1) % n
             links.append({"endpoints": [f"Router{i+1}", f"Router{next_idx+1}"], "link_type": "ethernet"})
-        return {"devices": devices, "links": links}
+        # --- Protocol detection ---
+        for proto in ["bgp", "ospf", "eigrp", "static"]:
+            if proto in text:
+                protocol = proto.upper()
+                break
+        result = {"devices": devices, "links": links}
+        if protocol:
+            result["protocol"] = protocol
+        return result
 
     # --- Existing: N sites connected by routers via ethernet (treat as ring) ---
     ring_site_flexible = re.search(r'(\d+)\s+sites?\s+connected\s+by\s+routers?\s+via\s+ethernet', text)
@@ -67,7 +83,15 @@ def parse_network_request(text: str) -> dict:
         for i in range(n):
             next_idx = (i + 1) % n
             links.append({"endpoints": [f"Router{i+1}", f"Router{next_idx+1}"], "link_type": "ethernet"})
-        return {"devices": devices, "links": links}
+        # --- Protocol detection ---
+        for proto in ["bgp", "ospf", "eigrp", "static"]:
+            if proto in text:
+                protocol = proto.upper()
+                break
+        result = {"devices": devices, "links": links}
+        if protocol:
+            result["protocol"] = protocol
+        return result
 
     # --- Existing: Full mesh N routers/sites ---
     mesh_match = re.search(r'(\d+)\s+(sites?|routers?)\s+.*full\s+mesh', text)
@@ -117,6 +141,60 @@ def parse_network_request(text: str) -> dict:
             "routers_per_site": 1,
             "switches_per_site": 1
         }
+
+    # --- New: VXLAN Multi-site Topology ---
+    vxlan_patterns = [
+        r'(\d+)\s+sites?.*main\s+datacenter.*edge\s+sites',
+        r'(\d+)\s+sites?.*edge\s+sites.*main\s+datacenter',
+        r'(\d+)\s+sites?\s+(?:across|throughout|in)\s+(?:the\s+)?(?:country|network|enterprise)',
+        r'(\d+)\s+sites?\s+(?:connected|linked)\s+via\s+(?:internet|wan|vxlan)',
+        r'(\d+)\s+sites?\s+(?:with|using)\s+vxlan\s+(?:overlay|fabric)',
+        r'(\d+)\s+sites?\s+(?:in|with)\s+(?:vxlan|evpn)\s+(?:network|topology)'
+    ]
+    
+    for pattern in vxlan_patterns:
+        vxlan_match = re.search(pattern, text)
+        if vxlan_match:
+            n = int(vxlan_match.group(1))
+            # If both 'main datacenter' and 'edge sites' are in the text, set site_types accordingly
+            if 'main datacenter' in text and 'edge sites' in text:
+                site_types = {0: 'dc'}
+                for i in range(1, n):
+                    site_types[i] = 'edge'
+                return {
+                    "devices": [],
+                    "links": [],
+                    "vxlan_enabled": True,
+                    "num_sites": n,
+                    "topology_type": "vxlan_multisite",
+                    "internet_connected": "internet" in text or "wan" in text,
+                    "site_types": site_types
+                }
+            return {
+                "devices": [],
+                "links": [],
+                "vxlan_enabled": True,
+                "num_sites": n,
+                "topology_type": "vxlan_multisite",
+                "internet_connected": "internet" in text or "wan" in text
+            }
+
+    # --- New: Device Role Recognition: Firewall between X and Y ---
+    fw_between_match = re.search(r'firewall\s+between\s+([a-z0-9_\s]+)\s+and\s+([a-z0-9_\s]+)', text)
+    if fw_between_match:
+        left = fw_between_match.group(1).strip().replace(' ', '_')
+        right = fw_between_match.group(2).strip().replace(' ', '_')
+        firewall_name = f"FW_{left}_{right}"
+        devices = [
+            {"name": left.capitalize(), "type": "router"},
+            {"name": right.capitalize(), "type": "router"},
+            {"name": firewall_name, "type": "firewall", "role": f"between_{left}_{right}"}
+        ]
+        links = [
+            {"endpoints": [left.capitalize(), firewall_name], "link_type": "ethernet"},
+            {"endpoints": [right.capitalize(), firewall_name], "link_type": "ethernet"}
+        ]
+        return {"devices": devices, "links": links}
 
     # --- Legacy: Explicit device names and connections ---
     device_types = {
