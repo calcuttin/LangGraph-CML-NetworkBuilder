@@ -4,9 +4,11 @@ import json
 import os
 from pathlib import Path
 import re
+from string import ascii_letters, digits
 from tempfile import NamedTemporaryFile
 
 
+_FILENAME_CHARS = {c: c for c in ascii_letters + digits + " _.-"}
 _DEVICES = ("router", "switch", "firewall", "device", "computer", "server", "host")
 _NODES = ("node", "device", "equipment")
 
@@ -42,17 +44,20 @@ def save_topology(directory, name, model):
     if directory not in ("custom_templates", "saved_models"):
         raise ValueError("Unknown topology directory.")
     name = name.strip()
-    valid_name = re.fullmatch(r"[\w-][\w .-]{0,99}", name)
-    if valid_name is None:
+    if not 1 <= len(name) <= 100 or name.startswith("."):
+        raise ValueError("Use 1–100 characters and do not start with a dot.")
+    # Construct a single filename from an explicit alphabet. Reject unsupported
+    # characters instead of discarding them and overwriting a different save.
+    try:
+        stem = "".join(_FILENAME_CHARS[c] for c in name)
+    except KeyError:
         raise ValueError(
-            "Use 1–100 letters, digits, underscores, spaces, dots or hyphens. "
-            "Start with a letter, digit, underscore or hyphen."
-        )
+            "Use only ASCII letters, digits, spaces, underscores, dots or hyphens."
+        ) from None
 
     folder = Path(directory)
     folder.mkdir(exist_ok=True)
-    filename = os.path.basename(valid_name.group() + ".json")
-    target = folder / filename
+    target = folder / (stem + ".json")
     if folder.is_symlink() or target.is_symlink() or target.resolve().parent != folder.resolve():
         raise ValueError("Choose a regular file in the topology directory.")
 

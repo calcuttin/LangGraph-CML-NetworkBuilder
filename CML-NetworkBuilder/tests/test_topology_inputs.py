@@ -46,7 +46,7 @@ class SaveTopologyTests(unittest.TestCase):
     def test_reject_invalid_names_before_creating_files(self):
         for folder in self.folders:
             for name in ("", "  ", ".", "..", "../other", r"..\other", "/root",
-                         "nested/file", "bad\x00name", "a" * 101):
+                         "nested/file", "a:b", "lab／name", "bad\x00name", "a" * 101):
                 with self.subTest(folder=folder, name=name):
                     with self.assertRaises(ValueError):
                         save_topology(folder, name, {})
