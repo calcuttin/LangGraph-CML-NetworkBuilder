@@ -8,9 +8,9 @@ import os
 from langgraph.graph import StateGraph, END
 from typing import TypedDict
 from langchain_openai import ChatOpenAI
-from langchain.agents import create_tool_calling_agent, AgentExecutor
+from langchain_classic.agents import create_tool_calling_agent, AgentExecutor
 from langchain_core.tools import tool
-from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 import time
 import base64
 from io import BytesIO
@@ -1155,7 +1155,7 @@ st.session_state['dark_mode_active'] = dark_mode # Store in session state
 design_mode = st.sidebar.toggle("💡 Design Mode (Offline Templates)", value=False)
 st.session_state["design_mode"] = design_mode
 
-logo_light = Image.open("assets/graph2lab_logo.png")
+logo_light = Image.open("assets/Graph2Lab_Logo.png")
 logo_dark_path = "assets/graph2lab_logo_dark.png"
 logo_dark = logo_light  # Default fallback
 
