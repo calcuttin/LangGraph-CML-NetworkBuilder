@@ -7,20 +7,26 @@ import re
 from tempfile import NamedTemporaryFile
 
 
-_DEVICE = re.compile(r"\s+(?:router|switch|firewall|device|computer|server|host)", re.I)
-_NODE = re.compile(r"[\s-]+(?:node|device|equipment)", re.I)
+_DEVICES = ("router", "switch", "firewall", "device", "computer", "server", "host")
+_NODES = ("node", "device", "equipment")
 
 
 def device_count(text):
     """Prefer a device count, then a node count, then the first number."""
+    text = text.lower()
     first = node = None
-    # Consume each digit run once. Check its suffix only at the end of the run.
+    # Each number and the separators immediately after it are scanned once.
     for number in re.finditer(r"\d+", text):
         if first is None:
             first = number
-        if _DEVICE.match(text, number.end()):
+        pos = number.end()
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos > number.end() and text.startswith(_DEVICES, pos):
             break
-        if node is None and _NODE.match(text, number.end()):
+        while pos < len(text) and (text[pos].isspace() or text[pos] == "-"):
+            pos += 1
+        if node is None and pos > number.end() and text.startswith(_NODES, pos):
             node = number
     else:
         number = node or first
@@ -36,7 +42,8 @@ def save_topology(directory, name, model):
     if directory not in ("custom_templates", "saved_models"):
         raise ValueError("Unknown topology directory.")
     name = name.strip()
-    if not re.fullmatch(r"[\w-][\w .-]{0,99}", name):
+    valid_name = re.fullmatch(r"[\w-][\w .-]{0,99}", name)
+    if valid_name is None:
         raise ValueError(
             "Use 1–100 letters, digits, underscores, spaces, dots or hyphens. "
             "Start with a letter, digit, underscore or hyphen."
@@ -44,7 +51,8 @@ def save_topology(directory, name, model):
 
     folder = Path(directory)
     folder.mkdir(exist_ok=True)
-    target = folder / f"{name}.json"
+    filename = os.path.basename(valid_name.group() + ".json")
+    target = folder / filename
     if folder.is_symlink() or target.is_symlink() or target.resolve().parent != folder.resolve():
         raise ValueError("Choose a regular file in the topology directory.")
 
