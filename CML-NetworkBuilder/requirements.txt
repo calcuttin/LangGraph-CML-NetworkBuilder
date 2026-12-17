@@ -6,3 +6,4 @@ python-dotenv
 pyvis
 httpx
 pandas
+virl2-client==2.11.0
