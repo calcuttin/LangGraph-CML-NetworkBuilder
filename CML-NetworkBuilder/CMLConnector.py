@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+
 from virl2_client import ClientLibrary
 from NetworkValidator import NetworkValidator
 
@@ -10,7 +12,14 @@ class CMLManager:
         password = os.getenv("CML_PASSWORD")
         if not server or not username or not password:
             raise ValueError("CML_SERVER, CML_USERNAME, and CML_PASSWORD must be set as environment variables.")
-        self.client = ClientLibrary(server, username, password, ssl_verify=False)
+        if "://" in server and not server.lower().startswith("https://"):
+            raise ValueError("CML_SERVER must use HTTPS.")
+        ca_bundle = os.getenv("CML_CA_BUNDLE", "").strip()
+        if ca_bundle and not Path(ca_bundle).is_file():
+            raise ValueError("CML_CA_BUNDLE must point to a PEM certificate file.")
+        self.client = ClientLibrary(
+            server, username, password, ssl_verify=ca_bundle or True
+        )
 
     def create_lab_from_mcp(self, mcp_model, lab_title=None):
         """Create a new lab based on the MCP network model."""

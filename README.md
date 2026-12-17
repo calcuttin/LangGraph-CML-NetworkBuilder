@@ -142,22 +142,26 @@ Graph2Lab implements a dual-path workflow to generate network topologies:
 ## 💻 Setup & Installation
 
 1. Clone this repository
-2. Set up a Python virtual environment:
+2. Set up a virtual environment with Python 3.11 or later for the CML client.
    ```bash
    python -m venv MCP_ENV
    source MCP_ENV/bin/activate  # On Windows: MCP_ENV\Scripts\activate
    ```
 3. Install dependencies:
    ```bash
-   pip install -r requirements.txt
+   cd CML-NetworkBuilder
+   python -m pip install -r requirements.txt
    ```
 4. Configure your CML environment in a `.env` file:
    ```
-   CML_SERVER=your-cml-server
+   CML_SERVER=https://cml.example.org
    CML_USERNAME=your-username
    CML_PASSWORD=your-password
    OPENAI_API_KEY=your-openai-key
    ```
+
+   TLS certificate verification is enabled. Set `CML_SERVER` to the HTTPS name on the server certificate. For a private lab CA, set `CML_CA_BUNDLE` in your environment to the absolute path of a trusted PEM CA bundle, for example `/etc/cml/lab-ca.pem`. Leave it unset to use the client’s default trust store. Keep the credentials in your local environment and out of version control.
+
 5. Run the application:
    ```bash
    streamlit run Frontend.py
