@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from TopologyInputs import device_count, save_topology
 
@@ -62,6 +63,17 @@ class SaveTopologyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             save_topology("saved_models", "lab", {})
         self.assertFalse(Path("outside/lab.json").exists())
+
+    def test_reject_redirected_folder_even_when_not_reported_as_symlink(self):
+        # Emulate a Windows junction using a redirected directory on POSIX.
+        outside = Path("outside")
+        outside.mkdir()
+        for folder in self.folders:
+            Path(folder).symlink_to(outside, target_is_directory=True)
+            with self.subTest(folder=folder), patch.object(Path, "is_symlink", return_value=False):
+                with self.assertRaises(ValueError):
+                    save_topology(folder, "lab", {})
+        self.assertEqual(list(outside.iterdir()), [])
 
     def test_serialization_failure_preserves_previous_save(self):
         path = save_topology("saved_models", "lab", {"id": 1})

@@ -57,8 +57,14 @@ def save_topology(directory, name, model):
 
     folder = Path(directory)
     folder.mkdir(exist_ok=True)
+    # Anchor the expected location before resolving the child directory.
+    # A Windows junction redirects both the folder and its files together.
+    expected = Path.cwd().resolve() / directory
+    if folder.is_symlink() or folder.resolve(strict=True) != expected:
+        raise ValueError("The topology directory must not be redirected.")
+
     target = folder / (stem + ".json")
-    if folder.is_symlink() or target.is_symlink() or target.resolve().parent != folder.resolve():
+    if target.is_symlink() or target.resolve().parent != expected:
         raise ValueError("Choose a regular file in the topology directory.")
 
     # Replace the directory entry instead of following an existing file link.
