@@ -18,6 +18,7 @@ import yaml
 import traceback
 from PIL import Image
 from NetworkValidator import NetworkValidator
+from TopologyInputs import device_count, save_topology
 from NetworkParser import parse_network_request
 from IPython.display import display
 from NetworkVisualization import draw_network_topology, draw_network_topology_plotly
@@ -118,17 +119,8 @@ def detect_topology_pattern(text):
     elif re.search(r'\b(bus|line|linear|daisy.?chain|in.?a.?row|chain)\b', text, re.IGNORECASE):
         topology_type = "bus"
     
-    # Look for numbers of devices
-    num_match = re.search(r'(\d+)\s+(router|switch|firewall|device|computer|server|host)', text, re.IGNORECASE)
-    if not num_match:
-        # Try alternate patterns if the first one didn't match
-        num_match = re.search(r'(\d+)[\s-]+(node|device|equipment)', text, re.IGNORECASE)
-    if not num_match:
-        # Just look for any number followed by a word
-        num_match = re.search(r'(\d+)', text, re.IGNORECASE)
-    
-    num_devices = int(num_match.group(1)) if num_match else None
-    
+    num_devices = device_count(text)
+
     # Look for device type
     device_type = "router"  # Default
     if re.search(r'\bswitch', text, re.IGNORECASE):
@@ -1608,17 +1600,12 @@ with st.sidebar.expander("📝 Save Current Topology as Template", expanded=Fals
     if 'last_mcp_model' in st.session_state and st.session_state['last_mcp_model']:
         template_name = st.text_input("Enter a name for the new template:")
         if st.button("💾 Save as Template"):
-            if template_name.strip() == "":
-                st.error("❌ Please enter a valid name.")
+            try:
+                path = save_topology("custom_templates", template_name, st.session_state['last_mcp_model'])
+            except (ValueError, OSError, TypeError) as exc:
+                st.error(f"❌ Failed to save template — {exc}")
             else:
-                os.makedirs("custom_templates", exist_ok=True)
-                save_path = f"custom_templates/{template_name}.json"
-                try:
-                    with open(save_path, "w") as f:
-                        json.dump(st.session_state['last_mcp_model'], f, indent=4)
-                    st.success(f"✅ Template `{template_name}` saved successfully!")
-                except Exception as e:
-                    st.error(f"❌ Failed to save template: {e}")
+                st.success(f"✅ Template `{path.stem}` saved successfully!")
     else:
         st.info("ℹ️ Generate or load a topology first to save as template.")
 
@@ -1627,19 +1614,14 @@ with st.sidebar.expander("📝 Save Current Topology as Template", expanded=Fals
 # ----------------------
 with st.sidebar.expander("💾 Save Topology as JSON Snapshot", expanded=False):
     if 'last_mcp_model' in st.session_state and st.session_state['last_mcp_model']:
-        snapshot_name = st.text_input("Custom filename (no spaces):", key="snapshot_name")
+        snapshot_name = st.text_input("Snapshot name:", key="snapshot_name")
         if st.button("📥 Save Snapshot"):
-            if snapshot_name.strip() == "":
-                st.error("❌ Please enter a valid name.")
+            try:
+                path = save_topology("saved_models", snapshot_name, st.session_state['last_mcp_model'])
+            except (ValueError, OSError, TypeError) as exc:
+                st.error(f"❌ Failed to save snapshot — {exc}")
             else:
-                os.makedirs("saved_models", exist_ok=True)
-                snapshot_path = f"saved_models/{snapshot_name}.json"
-                try:
-                    with open(snapshot_path, "w") as f:
-                        json.dump(st.session_state['last_mcp_model'], f, indent=4)
-                    st.success(f"✅ Saved snapshot as `{snapshot_path}`")
-                except Exception as e:
-                    st.error(f"❌ Failed to save snapshot: {e}")
+                st.success(f"✅ Saved snapshot as `{path}`")
     else:
         st.info("ℹ️ No MCP model available to save.")
 
